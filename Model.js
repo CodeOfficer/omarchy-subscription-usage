@@ -148,7 +148,6 @@ var BASELINE = {
       "gemini-3.5-flash-lite",
       "gemini-3.8-flash-tiered",
       "gemini-4-hydrogen-sonar",
-      "gpt-oss-120b-medium",
       "tab_flash_lite_preview",
       "tab_jump_flash_lite_preview"
     ],
