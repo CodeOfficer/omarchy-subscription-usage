@@ -38,7 +38,8 @@ Claude
 and GPT models used inside Antigravity have their own allowances, listed under Gemini once used.
 
 Suno is measured like the others, over its billing month: the bar shows the share of the month's
-credits used. The panel also lists visual credits and downloads.
+credits used. The panel also shows visual credits, Spin (the phone app's remix
+player) and downloads.
 
 ## Requirements
 

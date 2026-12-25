@@ -47,6 +47,7 @@ function placeholder(config) {
 var BASELINE = {
   "claude": {
     "fields": [
+      "accountName",
       "activeDates",
       "activeDays",
       "authHelpText",
@@ -74,6 +75,7 @@ var BASELINE = {
   },
   "codex": {
     "fields": [
+      "accountName",
       "activeDates",
       "activeDays",
       "authHelpText",
@@ -172,6 +174,7 @@ var BASELINE = {
         "has_valid_school_email",
         "is_active",
         "is_gifted",
+        "is_in_hold",
         "is_past_due",
         "is_pause_scheduled",
         "is_paused",
@@ -193,6 +196,7 @@ var BASELINE = {
         "remaster_model_types",
         "renews_on",
         "revcat_subscriptions_offering_id",
+        "spin_credits",
         "subscription_anchor",
         "subscription_id",
         "subscription_platform",

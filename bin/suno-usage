@@ -129,6 +129,13 @@ def build_record(info, now):
   if visuals_total and visuals_left is not None:
     limits.append({"label": "Visual credits", "title": "Visual credits", "percent": share(visuals_total - visuals_left, visuals_total),
                    "resetsAt": end_text, "detail": f"{visuals_total - visuals_left:,} of {visuals_total:,} used"})
+  # Suno Spin (the phone app's remix player) has its own monthly allowance.
+  spin = info.get("spin_credits") if isinstance(info.get("spin_credits"), dict) else {}
+  spin_used = whole(spin.get("credits_used"))
+  spin_limit = whole(spin.get("credits_limit"))
+  if spin_limit and spin_used is not None:
+    limits.append({"label": "Spin", "title": "Spin", "percent": share(spin_used, spin_limit),
+                   "resetsAt": iso(spin.get("resets_at")) or end_text, "detail": f"{spin_used:,} of {spin_limit:,} used"})
   downloads = info.get("download_usage") if isinstance(info.get("download_usage"), dict) else {}
   dl_used = whole(downloads.get("current_period_downloads_used"))
   dl_limit = whole(downloads.get("current_period_downloads_limit"))

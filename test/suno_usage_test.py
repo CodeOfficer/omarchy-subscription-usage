@@ -92,6 +92,15 @@ def daily_period_and_bad_values():
 
 
 @test
+def spin_has_its_own_allowance():
+  spin = {"credits_used": 500, "credits_limit": 2000, "resets_at": "2026-12-01T00:00:00Z"}
+  row = next(l for l in suno.build_record(dict(INFO, spin_credits=spin), NOW)["limits"] if l["label"] == "Spin")
+  assert row == {"label": "Spin", "title": "Spin", "percent": 0.25, "resetsAt": "2026-12-01T00:00:00Z", "detail": "500 of 2,000 used"}, row
+  for bad in (None, "x", {}, {"credits_used": 1}, {"credits_used": 0, "credits_limit": 0}):
+    assert "Spin" not in [l["label"] for l in suno.build_record(dict(INFO, spin_credits=bad), NOW)["limits"]]
+
+
+@test
 def month_before_clamps_short_months():
   from datetime import datetime, timezone
   assert suno.month_before(datetime(2026, 3, 31, tzinfo=timezone.utc)).day == 28
