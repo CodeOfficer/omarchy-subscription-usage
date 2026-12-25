@@ -1,6 +1,7 @@
 .pragma library
 
 var WEEK_MS = 7 * 24 * 60 * 60 * 1000
+var SESSION_MS = 5 * 60 * 60 * 1000
 
 // How far use can run ahead of the time gone before it turns red. Without
 // it, a week that starts with your first prompt (Codex) would be red at
@@ -15,12 +16,13 @@ var PACE_TOLERANCE = 0.05
 //            button that opens `url` in a browser profile of the plugin's own
 //   accent   the icon's colour, for the bar's percent; none for icons that
 //            are tinted to the theme (they follow the bar's text colour)
+//   fill     the panel's progress-bar colour, the brand's own; the theme's when none
 //   setup    { label, command }: a one-time terminal step the panel offers
 //            while the provider has no live answer and says setupNeeded
 var PROVIDERS = [
-  { id: "claude", name: "Claude", setting: "showClaude", defaultOn: true, command: ["omarchy-agent-usage-claude", "--limits-only"], icon: "claude.svg", tint: false, accent: "#D97757" },
-  { id: "codex", name: "Codex", setting: "showCodex", defaultOn: true, command: ["omarchy-agent-usage-codex", "--limits-only"], icon: "codex.svg", tint: true },
-  { id: "gemini", name: "Gemini", setting: "showGemini", defaultOn: true, bin: "gemini-usage", icon: "gemini.svg", tint: false, accent: "#9177C7",
+  { id: "claude", name: "Claude", setting: "showClaude", defaultOn: true, command: ["omarchy-agent-usage-claude", "--limits-only"], icon: "claude.svg", tint: false, accent: "#D97757", fill: "#D97757" },
+  { id: "codex", name: "Codex", setting: "showCodex", defaultOn: true, command: ["omarchy-agent-usage-codex", "--limits-only"], icon: "codex.svg", tint: true, fill: "#10A37F" },
+  { id: "gemini", name: "Gemini", setting: "showGemini", defaultOn: true, bin: "gemini-usage", icon: "gemini.svg", tint: false, accent: "#9177C7", fill: "#4285F4",
     setup: { label: "Set up Gemini auto-refresh", command: "omp login antigravity-cli" } },
   { id: "suno", name: "Suno", setting: "showSuno", defaultOn: false, bin: "suno-usage", icon: "suno.svg", tint: true, signIn: { url: "https://suno.com" } }
 ]
@@ -306,11 +308,12 @@ function normalizeLimit(limit, nowMs) {
   if (!isFinite(resetMs)) resetMs = 0
   var remaining = 1 - used
   var timeRemaining = resetMs > 0 ? Math.max(0, resetMs - nowMs) : 0
-  // How long the window runs, for pace: a weekly label means 7 days; a
-  // billing period says when it began (windowStartsAt).
+  // How long the window runs: a weekly label means 7 days, "5-hour" or "5h"
+  // means 5 hours; a billing period says when it began (windowStartsAt).
   var startMs = Date.parse(String(limit.windowStartsAt || ""))
   var windowMs = isFinite(startMs) && resetMs > startMs ? resetMs - startMs
-    : String(limit.label || "").toLowerCase().indexOf("weekly") === 0 ? WEEK_MS : 0
+    : String(limit.label || "").toLowerCase().indexOf("weekly") === 0 ? WEEK_MS
+    : /\b5(-hour|h)\b/i.test(String(limit.label || "")) ? SESSION_MS : 0
   return {
     windowMs: windowMs,
     // A line of plain detail from the collector ("2,500 of 2,500 credits left").
@@ -324,7 +327,7 @@ function normalizeLimit(limit, nowMs) {
     // that the short title drops.
     rawLabel: String(limit.label || ""),
     primary: limit.primary === true,
-    // "models": an allowance for some models only, listed on the Models view.
+    // "models": an allowance for some models only, never the plan's own window.
     scoped: limit.scope === "models"
   }
 }
@@ -351,70 +354,6 @@ function parsePools(raw, nowMs) {
     pools.push(limit)
   }
   return pools
-}
-
-// Today's tokens per model, largest first.
-function parseModelTokens(raw) {
-  var rows = []
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return rows
-  var keys = Object.keys(raw).slice(0, 32)
-  for (var i = 0; i < keys.length; i++) {
-    var tokens = Math.max(0, number(raw[keys[i]], 0))
-    if (MODEL_ID.test(keys[i]) && tokens > 0) rows.push({ model: keys[i], tokens: tokens })
-  }
-  rows.sort(function(a, b) { return b.tokens - a.tokens })
-  return rows
-}
-
-// ---- Model names people read -------------------------------------------
-
-var EFFORTS = ["low", "medium", "high", "xhigh", "max", "minimal"]
-var WORDS = { gpt: "GPT", oss: "OSS", ai: "AI" }
-
-// "claude-opus-5-5-high" -> { name: "Claude Opus 5.5", effort: "high" }
-function modelParts(id) {
-  var tokens = String(id || "").split(/[-_]/).filter(function(t) { return t !== "" })
-  var effort = ""
-  if (tokens.length > 1 && EFFORTS.indexOf(tokens[tokens.length - 1].toLowerCase()) >= 0) effort = tokens.pop().toLowerCase()
-  var words = []
-  for (var i = 0; i < tokens.length; i++) {
-    var t = tokens[i]
-    // Anthropic writes versions as "5-5": join neighbouring short numbers.
-    if (/^\d{1,2}$/.test(t) && words.length > 0 && /^\d{1,2}$/.test(words[words.length - 1])) {
-      words[words.length - 1] += "." + t
-      continue
-    }
-    var lower = t.toLowerCase()
-    if (WORDS[lower]) words.push(WORDS[lower])
-    else if (/^\d+[a-z]$/i.test(t)) words.push(t.toUpperCase())
-    else if (/^[\d.]+$/.test(t)) words.push(t)
-    else words.push(lower.charAt(0).toUpperCase() + lower.substring(1))
-  }
-  return { name: words.join(" "), effort: effort }
-}
-
-function modelName(id) {
-  var parts = modelParts(id)
-  return parts.effort ? parts.name + " · " + parts.effort : parts.name
-}
-
-// A pool's models, short: family word dropped and efforts folded together,
-// "Opus 5.5 (low, medium, high), Sonnet 5.5 (low, medium, high)".
-function poolModelsText(pool) {
-  var models = toArray(pool ? pool.models : null)
-  var order = []
-  var efforts = {}
-  for (var i = 0; i < models.length; i++) {
-    var parts = modelParts(models[i])
-    var words = parts.name.split(" ")
-    if (words.length > 1 && pool.family && words[0].toLowerCase() === String(pool.family).toLowerCase()) words.shift()
-    var name = words.join(" ")
-    if (!efforts[name]) { efforts[name] = []; order.push(name) }
-    if (parts.effort) efforts[name].push(parts.effort)
-  }
-  return order.map(function(name) {
-    return efforts[name].length ? name + " (" + efforts[name].join(", ") + ")" : name
-  }).join(", ")
 }
 
 // ---- Checks for the debug view and the integration test -----------------
@@ -557,7 +496,6 @@ function parseProvider(stdout, providerId, nowMs, baseline) {
     }
     var headline = weekly || primary || normalized[0] || null
     var config = providerConfig(providerId)
-    var planModels = Array.isArray(raw.planModels) ? raw.planModels.slice(0, 16).map(String).filter(function(m) { return MODEL_ID.test(m) }) : []
     var provider = {
       id: String(providerId || raw.id || ""),
       name: String(raw.name || providerId || ""),
@@ -569,8 +507,8 @@ function parseProvider(stdout, providerId, nowMs, baseline) {
       // else the limit the collector marks as the plan's own.
       headline: headline,
       // The window pace is measured against: the week, else the headline
-      // when it says how long it runs (Suno's billing month).
-      pace: weekly || (headline && headline.windowMs > 0 ? headline : null),
+      // when it runs longer than a 5-hour session (Suno's billing month).
+      pace: weekly || (headline && headline.windowMs > SESSION_MS ? headline : null),
       // The collector found no usable sign-in; the panel offers Sign in.
       signInNeeded: raw.signInRequired === true,
       // A one-time setup step would keep this provider live (Gemini: omp).
@@ -579,10 +517,6 @@ function parseProvider(stdout, providerId, nowMs, baseline) {
       tokenSource: /^[a-z]{1,12}$/.test(String(raw.tokenSource || "")) ? String(raw.tokenSource) : "",
       limits: normalized,
       pools: parsePools(raw.quotaPools, nowMs),
-      planModels: planModels,
-      // Only agent CLIs count tokens; others have no "today by model".
-      tracksTokens: !!raw.todayTokensByModel && typeof raw.todayTokensByModel === "object",
-      todayModels: parseModelTokens(raw.todayTokensByModel),
       recentDays: Array.isArray(raw.recentDays) ? raw.recentDays : [],
       // A fresh, signed-in answer (else the numbers shown are old or absent).
       live: isLive(raw),
@@ -688,19 +622,39 @@ function shortResetText(limit, nowMs) {
   return started(limit) ? countdown(limit.resetMs, nowMs) : "not started"
 }
 
-// An untouched pool's reset keeps rolling forward, so it says nothing yet.
-function poolText(pool, nowMs) {
-  if (!pool) return ""
-  if (pool.used <= 0) return "unused"
-  return percent(pool.used) + " used · " + shortResetText(pool, nowMs)
-}
-
 function windowName(limit) {
   var full = String(limit ? (limit.rawLabel || limit.label) : "")
   if (full.toLowerCase().indexOf("weekly") === 0) return "weekly"
   if (full.toLowerCase().indexOf("monthly") === 0) return "monthly"
   var match = /\(([^)]+)\)/.exec(full)
   return match ? match[1] : ""
+}
+
+// The plan's own time windows, shortest first: the Overview gives each a bar
+// (5-hour and weekly for Claude, Codex and Gemini; monthly for Suno). A plan
+// with no known window falls back to its headline.
+function planWindows(provider) {
+  if (!provider) return []
+  var windows = toArray(provider.limits).filter(function(l) { return !l.scoped && l.windowMs > 0 })
+  windows.sort(function(a, b) { return a.windowMs - b.windowMs })
+  return windows.length > 0 ? windows : provider.headline ? [provider.headline] : []
+}
+
+// The plan's limits that aren't its own time windows: Suno's visual credits,
+// Claude and GPT models used through Gemini's plan.
+function otherLimits(provider) {
+  if (!provider || planWindows(provider).length === 0) return []
+  var headline = provider.headline
+  return toArray(provider.limits).filter(function(l) {
+    return l.scoped || (l.windowMs <= 0 && !(headline && l.rawLabel === headline.rawLabel))
+  })
+}
+
+function windowTitle(limit) {
+  if (!limit) return ""
+  if (limit.windowMs === SESSION_MS) return "5-hour"
+  if (limit.windowMs === WEEK_MS) return "Weekly"
+  return windowName(limit) === "monthly" ? "Monthly" : limit.label
 }
 
 function headlineText(limit, nowMs) {
@@ -758,12 +712,9 @@ var exportsObject = {
   normalizeLimit: normalizeLimit,
   parseProvider: parseProvider,
   parsePools: parsePools,
-  parseModelTokens: parseModelTokens,
   recordChecks: recordChecks,
   problems: problems,
   baselineOf: baselineOf,
-  modelName: modelName,
-  poolModelsText: poolModelsText,
   expectedRemaining: expectedRemaining,
   behindPace: behindPace,
   paceDifference: paceDifference,
@@ -774,9 +725,11 @@ var exportsObject = {
   started: started,
   resetText: resetText,
   shortResetText: shortResetText,
-  poolText: poolText,
   windowName: windowName,
   headlineText: headlineText,
+  planWindows: planWindows,
+  otherLimits: otherLimits,
+  windowTitle: windowTitle,
   dayTokens: dayTokens,
   recentTotal: recentTotal,
   recentPeak: recentPeak,

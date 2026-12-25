@@ -59,22 +59,33 @@ test("Gemini: the primary 5-hour pool is the headline, with its window name", ()
   assert.strictEqual(M.headlineText(p.headline, now), "2% used · 5-hour window · resets in 4h 49m");
   assert.strictEqual(p.limits[1].scoped, true);
   assert.deepStrictEqual(p.pools[0].models, ["gemini-3-flash", "gemini-4-hydrogen-sonar"]); // markup dropped
-  assert.strictEqual(M.poolText(p.pools[0], now), "2% used · 4h 49m");
-  assert.strictEqual(M.poolText(p.pools[1], now), "unused");
-  assert.deepStrictEqual(p.todayModels, [{ model: "gemini-4-neon-high", tokens: 286318 }]);
   assert.deepStrictEqual(failing(p), []);
 });
 
-test("readable model names", () => {
-  assert.strictEqual(M.modelName("claude-opus-5-5"), "Claude Opus 5.5");
-  assert.strictEqual(M.modelName("claude-opus-5-5-high"), "Claude Opus 5.5 · high");
-  assert.strictEqual(M.modelName("gemini-4-neon-high"), "Gemini 4 Neon · high");
-  assert.strictEqual(M.modelName("gemini-2.5-flash-lite"), "Gemini 2.5 Flash Lite");
-  assert.strictEqual(M.modelName("gpt-oss-120b-medium"), "GPT OSS 120B · medium");
-  assert.strictEqual(M.modelName("gpt-6-astra"), "GPT 6 Astra");
-  const pool = { family: "claude", models: ["claude-opus-5-5-high", "claude-opus-5-5-low", "claude-sonnet-5-5-medium"] };
-  assert.strictEqual(M.poolModelsText(pool), "Opus 5.5 (high, low), Sonnet 5.5 (medium)");
-  assert.strictEqual(M.poolModelsText({ family: "gemini", models: ["gemini-3-flash", "gemini-2.5-flash-lite"] }), "3 Flash, 2.5 Flash Lite");
+test("Overview: every plan lists its own windows, shortest first", () => {
+  const parse = (id, limits) => M.parseProvider(JSON.stringify({ limits }), id, now, null).provider;
+  const titles = (p) => M.planWindows(p).map(M.windowTitle);
+  const week = { label: "Weekly (7-day)", percent: 0.04, resetsAt: "2026-11-29T12:00:00Z" };
+  const session = { label: "Session (5-hour)", percent: 0.24, resetsAt: "2026-11-26T14:00:00Z" };
+  const claude = parse("claude", [week, session]);
+  assert.deepStrictEqual(titles(claude), ["5-hour", "Weekly"]);
+  assert.ok(Math.abs(M.timeGone(M.planWindows(claude)[0], now) - 3 / 5) < 1e-9);
+  assert.strictEqual(claude.headline, claude.weekly); // the bar keeps the week
+  assert.deepStrictEqual(titles(parse("codex", [Object.assign({}, session, { label: "5h window" }), week])), ["5-hour", "Weekly"]);
+  const gemini = parse("gemini", [session, week, { label: "Claude/GPT Weekly", percent: 0.1, resetsAt: week.resetsAt, scope: "models" }]);
+  assert.deepStrictEqual(titles(gemini), ["5-hour", "Weekly"]);
+  assert.deepStrictEqual(M.otherLimits(gemini).map((l) => l.label), ["Claude/GPT Weekly"]);
+  // A plan with only a 5-hour window shows it, but is not paced by it.
+  const only = parse("gemini", [Object.assign({}, session, { primary: true })]);
+  assert.deepStrictEqual(titles(only), ["5-hour"]);
+  assert.strictEqual(only.pace, null);
+  assert.deepStrictEqual(M.planWindows(parse("claude", [])), []);
+});
+
+test("Overview: Suno has a monthly window; its other credits come after", () => {
+  const p = M.parseProvider(JSON.stringify(sunoRecord()), "suno", now, null).provider;
+  assert.deepStrictEqual(M.planWindows(p).map(M.windowTitle), ["Monthly"]);
+  assert.ok(M.otherLimits(p).every((l) => l.windowMs === 0));
 });
 
 test("checks: failures for a lapsed sign-in", () => {
@@ -136,8 +147,6 @@ test("Suno: the billing month is the headline and is paced over its own length",
   assert.strictEqual(M.headlineText(p.headline, now), "20% used · resets in 3d 17h");
   // 3d 17h of 31 days left: an even pace would have used 88%.
   assert.ok(Math.abs(M.timeGone(p.pace, now) - (1 - 89 / 744)) < 1e-9); // 89 of 744 hours left
-  assert.deepStrictEqual(p.planModels, ["v6", "v6-wild"]);
-  assert.strictEqual(p.tracksTokens, false);
   assert.deepStrictEqual(failing(p), []);
 });
 
@@ -181,6 +190,8 @@ test("provider table: commands, placeholders, defaults", () => {
   assert.strictEqual(M.providerConfig("nope"), null);
   // Percent colours match the icons; tinted icons follow the theme.
   assert.deepStrictEqual(M.PROVIDERS.map((p) => p.accent || ""), ["#D97757", "", "#9177C7", ""]);
+  // The panel's bars have brand colours: Claude orange, OpenAI green, Google blue.
+  assert.deepStrictEqual(M.PROVIDERS.map((p) => p.fill || ""), ["#D97757", "#10A37F", "#4285F4", ""]);
   // Claude/Codex: a week is paced as a cap.
   const c = M.parseProvider(JSON.stringify({ limits: [{ label: "Weekly (7-day)", percent: 0.9, resetsAt: "2026-11-29T12:00:00Z" }] }), "claude", now, null).provider;
   assert.strictEqual(c.pace, c.weekly);
@@ -221,9 +232,3 @@ test("bar tooltip names the providers the icons stand for", () => {
 });
 
 console.log(`model tests: ${count} passed`);
-
-test("pool model text accepts array-like lists from QML", () => {
-  const listLike = { length: 2, 0: "gemini-3-flash", 1: "gemini-2.5-flash" };
-  assert.strictEqual(M.poolModelsText({ family: "gemini", models: listLike }), "3 Flash, 2.5 Flash");
-  console.log(`model tests: ${count} passed (incl. array-like)`);
-});

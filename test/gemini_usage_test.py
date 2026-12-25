@@ -81,4 +81,11 @@ def omp_token_is_validated():
     assert g.omp_token(db, run=Ran("ya29.<script>")) is None
 
 
+@test
+def other_models_rows_are_scoped_and_gemini_windows_are_not():
+  rows = g.scope_model_limits([{"label": "Session (5-hour)"}, {"label": "Weekly (7-day)"}, {"label": "Claude/GPT Weekly"}, "junk"])
+  assert [r.get("scope") for r in rows] == [None, None, "models"]
+  assert g.scope_model_limits(None) == []
+
+
 print(f"gemini tests: {count} passed")

@@ -13,7 +13,7 @@ work on any Omarchy machine. No personal paths or accounts in committed files; k
 | `manifest.json` | Plugin id `codeofficer.subscription-usage`, bar-widget settings: `defaults` + `schema` |
 | `Model.js` | `PROVIDERS` table, all parsing, checks, pace and text. Plain JS (QML `.pragma library`), unit-tested in Node |
 | `Service.qml` | Runs one collector per enabled provider (an `Instantiator` over `PROVIDERS`), keeps records by id |
-| `Panel.qml` | Bar chips and the panel: Overview / Models / Debug views |
+| `Panel.qml` | Bar chips and the panel: Overview / Debug views |
 | `bin/gemini-usage` | Our Gemini collector (Python); wraps Omarchy's `omarchy-agent-usage-agy` |
 | `bin/suno-usage` | Our Suno collector (Python) |
 | `bin/browser_session.py` | Shared: reads a sign-in from the plugin's own Chromium profile; Clerk token exchange |
@@ -27,15 +27,13 @@ work on any Omarchy machine. No personal paths or accounts in committed files; k
 
 - **Claude, Codex**: Omarchy's collectors `omarchy-agent-usage-claude` / `-codex --limits-only`
   (on PATH). Weekly + 5-hour windows. A Codex week starts at the first use after a reset.
-- **Gemini**: `bin/gemini-usage` runs Omarchy's Antigravity record, then asks Google's
-  `v1internal:retrieveUserQuota` (per model) and `retrieveUserQuotaSummary`, using Omarchy's
-  collector code for the sign-in. On AI Pro, the summary lists only the "Claude and GPT models"
-  group; the Gemini pool appears only in the per-model call, and has a **5-hour window only, no
-  weekly**. Gemini 4 Neon is not listed by name there yet. agy's access token lasts 60 minutes and
-  only a running agy renews it; when it has lapsed, `bin/gemini-usage` uses `omp token
-  antigravity-cli` (omp renews its own; `google-antigravity` is paused in omp ≥ 19, and Omarchy's
-  collector still only knows that name). omp is called only if `~/.omp/agent/agent.db` holds an
-  `antigravity-cli` sign-in: on Omarchy `omp` is a lazy shim that would download ~300 MB.
+- **Gemini**: `bin/gemini-usage` runs Omarchy's collector `omarchy-agent-usage-agy`, which asks
+  `agy -p /usage` and gives the 5-hour and weekly windows (checked Dec 2026). It marks rows for
+  other models (Claude/GPT) `scope: "models"`. The per-model part (`quotaPools`, from Google's
+  `v1internal:retrieveUserQuota` with a token from agy or omp) used helpers Omarchy's collector
+  dropped in Dec 2026 (`logins`, `post`), so there it yields nothing, and Debug says so.
+  omp is called only if `~/.omp/agent/agent.db` holds an `antigravity-cli` sign-in: on Omarchy
+  `omp` is a lazy shim that would download ~300 MB.
 - **Suno**: `GET https://suno.com/a/api/billing/info/` with `Authorization: Bearer <JWT>` (the old
   `studio-api.suno.ai` host answers 503). The JWT lasts 60 minutes; Suno's sign-in is Clerk at
   `auth.suno.com`: `GET /v1/client` (cookie `__client`, header `Origin: https://suno.com`) gives
@@ -61,7 +59,7 @@ node test/integration.test.js --live           # collectors + the running widget
 
 - Never edit the installed copy in `~/.config/omarchy/plugins/codeofficer.subscription-usage/`;
   `omarchy plugin update` fast-forwards it and can reset local changes.
-- Drive the running widget: `omarchy-shell codeofficer.subscription-usage open|close|refresh|status|view <1-3>|debug|signin <id>|setup <id>`.
+- Drive the running widget: `omarchy-shell codeofficer.subscription-usage open|close|refresh|status|view <1-2>|debug|daily <id>|signin <id>|setup <id>`.
 - See it: `grim` a screenshot after `open`.
 
 ## Adding a provider
@@ -103,7 +101,8 @@ experiment, only when the person explicitly asks.
 
 ## Conventions
 
-- Bar stays compact (percent by default); detail belongs in Models or Debug, not Overview.
+- Bar stays compact (percent by default); the Overview shows limits as progress bars with little text;
+  checks belong in Debug.
 - Every fix gets a unit test; every provider-shape assumption gets a check in `recordChecks`.
 - Secrets: cookies stay in the browser profile (`~/.local/state/subscription-usage`, mode 700);
   tokens are fetched per run and never written. Never log or print a token or cookie.

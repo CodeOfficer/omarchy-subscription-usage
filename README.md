@@ -10,15 +10,16 @@ limits, the allowance your subscription includes, not API billing.
 
 The bar shows each provider's icon and percent used; hover it for the names and reset times.
 
-Click it for detail in three views, switched with `←` `→` or `1` `2` `3`:
+Click it for detail in two views, switched with `←` `→` or `1` `2`:
 
-1. **Overview**: each plan's limit, when it resets (a mark on the bar shows how much of the week has gone), and tokens over the last
-   seven days.
-2. **Models**: per-model quota where the provider reports it, and today's tokens per model.
-3. **Debug**: checks on each provider's data, so you can tell when a provider changes what it
+1. **Overview**: a progress bar for each of the plan's windows (5-hour and weekly for Claude, Codex
+   and Gemini; monthly for Suno), with when it resets. The thin line on a bar marks how much of
+   that window's time has gone. **Limits** and **Daily** beside a provider's name switch its card
+   between those bars and its tokens over the last seven days.
+2. **Debug**: checks on each provider's data, so you can tell when a provider changes what it
    reports (✓ pass, ✗ fail, ◆ changed).
 
-![Subscription Usage: the Overview and Models views](preview.png)
+![Subscription Usage: the panel](preview.png)
 
 > Started as a fork of [robzolkos/omarchy-agent-usage](https://github.com/robzolkos/omarchy-agent-usage),
 > which covers Claude and Codex.
@@ -30,11 +31,11 @@ Click it for detail in three views, switched with `←` `→` or `1` `2` `3`:
 |---|---|---|---|---|
 | Claude | Pro, Max | Weekly limit | Claude Code and claude.ai (one shared limit) | — |
 | Codex | ChatGPT Plus, Pro | Weekly Codex limit | Codex CLI, IDE and web | ChatGPT chat messages (not reported) |
-| Gemini | Google AI Pro, Ultra | Gemini 5-hour pool | Antigravity and Gemini CLI | The Gemini app on the web (not reported) |
+| Gemini | Google AI Pro, Ultra | Weekly limit | Antigravity and Gemini CLI | The Gemini app on the web (not reported) |
 | Suno (off by default) | Pro, Premier | Monthly credits | suno.com and the Suno app | — |
 
-Google reports only a rolling 5-hour window for Gemini models, so Gemini has no week to measure against. Claude
-and GPT models used inside Antigravity have their own allowances, listed on the Models view.
+Claude
+and GPT models used inside Antigravity have their own allowances, listed under Gemini once used.
 
 Suno is measured like the others, over its billing month: the bar shows the share of the month's
 credits used. The panel also lists visual credits and downloads.
@@ -88,11 +89,11 @@ omarchy bar set codeofficer.subscription-usage barDetail "Percent and reset"
 ## Use
 
 - Click the widget to open the panel; right-click or middle-click to refresh.
-- In the panel: `←` `→` or `1` `2` `3` switch views, `↑` `↓` scroll, `R` or Enter refreshes, `D` jumps
+- In the panel: `←` `→` or `1` `2` switch views, `↑` `↓` scroll, `R` or Enter refreshes, `D` jumps
   to Debug and back, Escape closes.
 - A provider turns red when its weekly use runs more than the tolerance ahead of the week. For
   example, five days into a seven-day week (71% of it gone), 77% used turns red; 58% does not.
-  A mark on each bar shows how much of the week (or Suno's month) has gone.
+  A mark on each bar shows how much of that window has gone. The 5-hour bar never turns red.
 
 ## Checking it yourself
 

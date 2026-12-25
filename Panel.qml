@@ -15,10 +15,9 @@ Panel {
   manageIpc: false
 
   property double nowMs: Date.now()
-  // The panel discloses detail in three views, ← → or 1 2 3 to move:
-  // Overview (each plan at a glance), Models (per-model quota and tokens),
-  // Debug (which checks on each provider's data pass, fail or changed).
-  readonly property var viewNames: ["Overview", "Models", "Debug"]
+  // The panel has two views, ← → or 1 2 to move: Overview (each plan at a
+  // glance) and Debug (which checks on each provider's data pass, fail or changed).
+  readonly property var viewNames: ["Overview", "Debug"]
   property int view: 0
   readonly property color foreground: Color.popups.text
   readonly property color urgent: bar ? bar.urgent : Color.urgent
@@ -45,6 +44,14 @@ Panel {
     service.refresh()
   }
 
+  // Provider ids whose card shows its daily chart instead of its limits.
+  // Every card starts on its limits each time the panel opens.
+  property var dailyIds: []
+
+  function showDaily(id, on) {
+    dailyIds = dailyIds.filter(function(other) { return other !== id }).concat(on ? [id] : [])
+  }
+
   function showView(index) {
     view = (index + viewNames.length) % viewNames.length
     panelFlick.contentY = 0
@@ -57,6 +64,7 @@ Panel {
 
   onOpenedChanged: if (opened) {
     nowMs = Date.now()
+    dailyIds = []
     showView(0)
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
@@ -82,7 +90,8 @@ Panel {
     function toggle(): void { root.toggle() }
     function refresh(): string { root.refresh(); return "ok" }
     function view(index: string): string { root.showView(parseInt(index, 10) - 1); return root.viewNames[root.view] }
-    function debug(): string { root.showView(root.view === 2 ? 0 : 2); return root.viewNames[root.view] }
+    function debug(): string { root.showView(root.view === 1 ? 0 : 1); return root.viewNames[root.view] }
+    function daily(id: string): string { var on = root.dailyIds.indexOf(id) < 0; root.showDaily(id, on); return on ? "daily" : "limits" }
     function signin(id: string): string { return service.signIn(id) ? "opened" : "not available" }
     function setup(id: string): string { return service.setUp(id) ? "opened" : "not available" }
     function status(): string {
@@ -179,8 +188,8 @@ Panel {
       }
       onTextKey: function(text) {
         if (text === "r" || text === "R") root.refresh()
-        else if (text === "1" || text === "2" || text === "3") root.showView(Number(text) - 1)
-        else if (text === "d" || text === "D") root.showView(root.view === 2 ? 0 : 2)
+        else if (text === "1" || text === "2") root.showView(Number(text) - 1)
+        else if (text === "d" || text === "D") root.showView(root.view === 1 ? 0 : 1)
       }
 
       Flickable {
@@ -219,7 +228,7 @@ Panel {
             }
           }
 
-          // View tabs: the current one bright, click or 1 2 3 to switch.
+          // View tabs: the current one bright, click or 1 2 to switch.
           Row {
             spacing: Style.space(14)
 
@@ -264,16 +273,8 @@ Panel {
                 tintIcon: service.tinted(modelData)
               }
 
-              ModelsCard {
-                visible: root.view === 1
-                width: parent.width
-                provider: root.providerAt(modelData)
-                iconSource: service.iconOf(modelData)
-                tintIcon: service.tinted(modelData)
-              }
-
               ChecksCard {
-                visible: root.view === 2
+                visible: root.view === 1
                 width: parent.width
                 provider: root.providerAt(modelData)
                 iconSource: service.iconOf(modelData)
@@ -283,7 +284,7 @@ Panel {
           }
 
           Text {
-            visible: service.lastError !== "" && root.view !== 2
+            visible: service.lastError !== "" && root.view !== 1
             width: parent.width
             textFormat: Text.PlainText
             text: service.lastError
@@ -364,7 +365,7 @@ Panel {
     }
   }
 
-  // Icon, name, and one line under it: shared by all three views.
+  // Icon, name, and one line under it: shared by both views.
   component CardHeader: Row {
     id: header
     property var provider
@@ -397,6 +398,7 @@ Panel {
       }
 
       Text {
+        visible: header.line !== ""
         width: parent.width
         textFormat: Text.PlainText
         text: header.line
@@ -405,32 +407,6 @@ Panel {
         font.pixelSize: Style.font.body
         elide: Text.ElideRight
       }
-    }
-  }
-
-  // A label on the left, a value on the right, in caption size.
-  component InfoRow: RowLayout {
-    property string label: ""
-    property string value: ""
-    property color labelColor: root.dim
-    property color valueColor: root.dim
-
-    Text {
-      Layout.fillWidth: true
-      textFormat: Text.PlainText
-      text: parent.label
-      color: parent.labelColor
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.caption
-      elide: Text.ElideRight
-    }
-
-    Text {
-      textFormat: Text.PlainText
-      text: parent.value
-      color: parent.valueColor
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.caption
     }
   }
 
@@ -443,47 +419,67 @@ Panel {
 
   // ---- 1 Overview: the plan at a glance -------------------------------
 
-  component OverviewCard: Column {
-    id: card
-    required property var provider
-    property url iconSource: ""
-    property bool tintIcon: false
-    readonly property var pace: provider ? provider.pace : null
-    readonly property var headline: provider ? provider.headline : null
-    readonly property bool behind: Model.paceAlarm(provider, root.nowMs, root.paceTolerance)
-    spacing: Style.space(8)
+  // One limit as a progress bar: its name, share used and reset above it.
+  component WindowBar: Column {
+    id: windowBar
+    property var limit: null
+    property string title: Model.windowTitle(limit)
+    property string detail: ""
+    property color fill: root.foreground
+    property bool behind: false
+    readonly property color shade: behind ? root.urgent : fill
+    spacing: Style.space(4)
 
-    CardHeader {
+    RowLayout {
       width: parent.width
-      provider: card.provider
-      iconSource: card.iconSource
-      tintIcon: card.tintIcon
-      nameColor: card.behind ? root.urgent : root.foreground
-      lineColor: card.behind ? root.urgent : root.dim
-      line: card.headline ? Model.headlineText(card.headline, root.nowMs) : (card.provider.status || "Usage limit unavailable")
+      spacing: Style.space(8)
+
+      Text {
+        textFormat: Text.PlainText
+        text: windowBar.title
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.body
+      }
+
+      Text {
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        text: Model.resetText(windowBar.limit, root.nowMs)
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        elide: Text.ElideRight
+      }
+
+      Text {
+        text: windowBar.limit ? Model.percent(windowBar.limit.used) : ""
+        color: windowBar.shade
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.title
+        font.bold: true
+      }
     }
 
     Rectangle {
-      visible: !!card.headline
       width: parent.width
-      height: Style.space(5)
-      radius: height / 2
-      color: Qt.darker(root.foreground, 2.5)
+      height: Style.space(12)
+      radius: Style.space(3)
+      color: Qt.alpha(root.foreground, 0.15)
 
       Rectangle {
-        width: parent.width * (card.headline ? card.headline.used : 0)
+        width: parent.width * (windowBar.limit ? windowBar.limit.used : 0)
         height: parent.height
         radius: parent.radius
-        color: card.behind ? root.urgent : root.foreground
+        color: windowBar.shade
       }
 
-      // How much of the week (or month) has gone, on the same scale as use:
-      // fill short of the mark is use behind time. The reset countdown says
-      // the same in words, so there is no line for it. Red (card.behind)
-      // when use runs ahead of the mark by more than the tolerance.
+      // How much of the window has gone, on the same scale as use: fill
+      // short of the mark is use behind time. The reset countdown says the
+      // same in words, so there is no line for it.
       Rectangle {
-        visible: !!card.pace && Model.started(card.pace)
-        x: Math.round(parent.width * Model.timeGone(card.pace, root.nowMs)) - width / 2
+        visible: !!windowBar.limit && windowBar.limit.windowMs > 0 && Model.started(windowBar.limit)
+        x: Math.round(parent.width * Model.timeGone(windowBar.limit, root.nowMs)) - width / 2
         anchors.verticalCenter: parent.verticalCenter
         width: Style.space(2)
         height: parent.height + Style.space(6)
@@ -494,13 +490,93 @@ Panel {
     }
 
     Text {
-      visible: !!card.headline && card.headline.detail !== ""
+      visible: text !== ""
       width: parent.width
       textFormat: Text.PlainText
-      text: card.headline ? card.headline.detail : ""
+      text: windowBar.detail
       color: root.dim
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption
+    }
+  }
+
+  component OverviewCard: Column {
+    id: card
+    required property var provider
+    property url iconSource: ""
+    property bool tintIcon: false
+    readonly property var pace: provider ? provider.pace : null
+    readonly property var windows: Model.planWindows(provider)
+    // The bars take the brand's colour; the theme's when it has none.
+    readonly property string brand: provider ? service.fillOf(provider.id) : ""
+    readonly property color fill: brand !== "" ? brand : root.foreground
+    readonly property bool hasDays: !!provider && Array.isArray(provider.recentDays) && provider.recentDays.length > 0
+    readonly property bool daily: hasDays && root.dailyIds.indexOf(provider.id) >= 0
+    readonly property var others: Model.otherLimits(provider)
+    readonly property var headline: provider ? provider.headline : null
+    readonly property bool behind: Model.paceAlarm(provider, root.nowMs, root.paceTolerance)
+    spacing: Style.space(8)
+
+    Item {
+      width: parent.width
+      height: cardHeader.implicitHeight
+
+      CardHeader {
+        id: cardHeader
+        width: parent.width
+        provider: card.provider
+        iconSource: card.iconSource
+        tintIcon: card.tintIcon
+        nameColor: card.behind ? root.urgent : root.foreground
+        // The windows below say the rest; a line only when there are none.
+        line: card.headline ? "" : (card.provider.status || "Usage limit unavailable")
+      }
+
+      // Limits or the daily chart, for this provider alone. Without daily
+      // counts (Suno) there is nothing to switch to.
+      Row {
+        visible: card.hasDays
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.space(12)
+
+        Repeater {
+          model: ["Limits", "Daily"]
+          delegate: Text {
+            required property string modelData
+            required property int index
+            readonly property bool current: card.daily === (index === 1)
+            text: modelData
+            color: current ? root.foreground : root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+            font.bold: current
+            font.underline: current
+
+            MouseArea {
+              anchors.fill: parent
+              anchors.margins: -Style.space(5)
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.showDaily(card.provider.id, index === 1)
+            }
+          }
+        }
+      }
+    }
+
+    // One bar per time window of the plan. Repeated by index: objects lose
+    // identity through modelData.
+    Repeater {
+      model: card.daily ? 0 : card.windows.length
+      delegate: WindowBar {
+        required property int index
+        width: card.width
+        limit: card.windows[index] || null
+        detail: limit ? limit.detail : ""
+        fill: card.fill
+        // Red follows the paced window (the week or month), as on the bar.
+        behind: card.behind && !!limit && !!card.pace && limit.rawLabel === card.pace.rawLabel
+      }
     }
 
     // A notice from the provider while numbers still show: old numbers
@@ -556,7 +632,7 @@ Panel {
     }
 
     Column {
-      visible: card.provider && Array.isArray(card.provider.recentDays) && card.provider.recentDays.length > 0
+      visible: card.daily
       width: parent.width
       spacing: Style.space(5)
 
@@ -590,7 +666,7 @@ Panel {
 
             Item {
               width: parent.width
-              height: Style.space(28)
+              height: Style.space(36)
 
               Rectangle {
                 anchors.bottom: parent.bottom
@@ -598,8 +674,7 @@ Panel {
                 width: Math.max(Style.space(8), parent.width - Style.space(8))
                 height: parent.parent.tokens > 0 ? Math.max(1, parent.height * parent.parent.tokens / parent.parent.peak) : 0
                 radius: Style.space(2)
-                color: card.behind ? root.urgent : root.foreground
-                opacity: 0.72
+                color: card.fill
               }
             }
 
@@ -616,142 +691,21 @@ Panel {
       }
     }
 
-    // The plan's other windows (Claude's 5-hour session). Model-scoped
-    // allowances are on the Models view.
+    // Limits that aren't the plan's own time windows (Suno's visual credits
+    // and downloads; Claude and GPT models on Gemini's plan).
     Repeater {
-      model: card.provider && Array.isArray(card.provider.limits) ? card.provider.limits : []
-      delegate: InfoRow {
-        required property var modelData
+      model: card.daily ? 0 : card.others.length
+      delegate: WindowBar {
+        required property int index
         width: card.width
-        // Compared by flags and labels: objects lose identity through modelData.
-        visible: !modelData.primary && !modelData.scoped
-          && String(modelData.label || "").toLowerCase().indexOf("weekly") !== 0
-        label: modelData.label
-        // Counts when the collector gives them ("3 of 20 used"), else percent.
-        value: (modelData.detail ? modelData.detail : Model.percent(modelData.used) + " used") + " · " + Model.shortResetText(modelData, root.nowMs)
+        limit: card.others[index] || null
+        title: limit ? limit.label : ""
+        fill: card.fill
       }
     }
   }
 
-  // ---- 2 Models: per-model quota and today's tokens -------------------
-
-  component ModelsCard: Column {
-    id: models
-    required property var provider
-    property url iconSource: ""
-    property bool tintIcon: false
-    readonly property var pools: provider && Array.isArray(provider.pools) ? provider.pools : []
-    readonly property var scoped: provider && Array.isArray(provider.limits)
-      ? provider.limits.filter(function(l) { return l.scoped }) : []
-    readonly property var today: provider && Array.isArray(provider.todayModels) ? provider.todayModels : []
-    readonly property var planModels: provider && Array.isArray(provider.planModels) ? provider.planModels : []
-    readonly property bool tracksTokens: !!provider && provider.tracksTokens !== false
-    spacing: Style.space(8)
-
-    CardHeader {
-      width: parent.width
-      provider: models.provider
-      iconSource: models.iconSource
-      tintIcon: models.tintIcon
-      lineColor: models.provider.live === false ? root.urgent : root.dim
-      line: models.provider.live === false ? "Per-model detail needs a fresh answer · " + (models.provider.status || "not signed in")
-        : models.pools.length > 0
-        ? models.pools.length + " quota groups · " + (models.provider.tier || "plan") + " plan"
-        : "One limit for every model · " + (models.provider.tier || "plan") + " plan"
-    }
-
-    SectionTitle {
-      visible: models.pools.length > 0
-      text: "QUOTA BY MODEL"
-    }
-
-    Repeater {
-      model: models.pools
-      delegate: Column {
-        required property var modelData
-        width: models.width
-        spacing: Style.space(1)
-
-        InfoRow {
-          width: parent.width
-          label: modelData.label
-          labelColor: root.foreground
-          value: Model.poolText(modelData, root.nowMs)
-          valueColor: modelData.used > 0 ? root.foreground : root.dim
-        }
-
-        Text {
-          width: parent.width
-          textFormat: Text.PlainText
-          text: Model.poolModelsText(modelData)
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          wrapMode: Text.WordWrap
-          maximumLineCount: 2
-          elide: Text.ElideRight
-          opacity: 0.8
-        }
-      }
-    }
-
-    SectionTitle {
-      visible: models.scoped.length > 0
-      text: "MODEL ALLOWANCES"
-    }
-
-    Repeater {
-      model: models.scoped
-      delegate: InfoRow {
-        required property var modelData
-        width: models.width
-        label: modelData.label
-        value: modelData.used > 0 ? Model.percent(modelData.used) + " used · " + Model.shortResetText(modelData, root.nowMs) : "unused"
-      }
-    }
-
-    SectionTitle {
-      visible: models.planModels.length > 0
-      text: "MODELS ON THIS PLAN"
-    }
-
-    Text {
-      visible: models.planModels.length > 0
-      width: models.width
-      textFormat: Text.PlainText
-      text: models.planModels.join(", ")
-      color: root.foreground
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.caption
-      wrapMode: Text.WordWrap
-    }
-
-    SectionTitle {
-      visible: models.tracksTokens
-      text: "TODAY BY MODEL"
-    }
-
-    Repeater {
-      model: models.today
-      delegate: InfoRow {
-        required property var modelData
-        width: models.width
-        label: Model.modelName(modelData.model)
-        labelColor: root.foreground
-        value: Model.tokenCount(modelData.tokens) + " tokens"
-      }
-    }
-
-    Text {
-      visible: models.tracksTokens && models.today.length === 0
-      text: "No tokens today"
-      color: root.dim
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-  }
-
-  // ---- 3 Debug: checks on each provider's data -------------------------
+  // ---- 2 Debug: checks on each provider's data -------------------------
 
   component ChecksCard: Column {
     id: checksCard

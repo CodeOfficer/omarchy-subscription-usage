@@ -63,6 +63,16 @@ def base_record():
   return record if isinstance(record, dict) else {"schemaVersion": 1, "limits": [], "recentDays": []}
 
 
+def scope_model_limits(limits):
+  """Omarchy's rows for other models (Claude/GPT) marked as such, so the panel
+  lists them after the Gemini plan's own windows."""
+  rows = [dict(row) for row in limits if isinstance(row, dict)] if isinstance(limits, list) else []
+  for row in rows:
+    if not str(row.get("label") or "").startswith(("Session (", "Weekly (")):
+      row["scope"] = "models"
+  return rows
+
+
 def load_collector():
   if not os.path.isfile(COLLECTOR):
     raise FileNotFoundError(COLLECTOR)
@@ -191,6 +201,7 @@ def google_fields(quota, summary):
 def main():
   record = base_record()
   record["name"] = "Gemini"
+  record["limits"] = scope_model_limits(record.get("limits"))
   setup = not omp_signed_in()
   # Same keys every run: which sign-in answered, and whether the omp setup
   # step would help (the panel offers it while Gemini has no live answer).
@@ -213,7 +224,10 @@ def main():
     print(json.dumps(record))
     return
   except Exception:
-    record["usageStatusText"] = "Gemini quota unavailable"
+    # Only the per-model detail is missing when Omarchy's record has limits;
+    # the Debug view's "Google reports a Gemini pool" check still says so.
+    if not record["limits"]:
+      record["usageStatusText"] = "Gemini quota unavailable"
     print(json.dumps(record))
     return
 
