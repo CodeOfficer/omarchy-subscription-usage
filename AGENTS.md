@@ -14,26 +14,20 @@ work on any Omarchy machine. No personal paths or accounts in committed files; k
 | `Model.js` | `PROVIDERS` table, all parsing, checks, pace and text. Plain JS (QML `.pragma library`), unit-tested in Node |
 | `Service.qml` | Runs one collector per enabled provider (an `Instantiator` over `PROVIDERS`), keeps records by id |
 | `Panel.qml` | Bar chips and the panel: Overview / Debug views |
-| `bin/gemini-usage` | Our Gemini collector (Python); wraps Omarchy's `omarchy-agent-usage-agy` |
 | `bin/suno-usage` | Our Suno collector (Python) |
 | `bin/browser_session.py` | Shared: reads a sign-in from the plugin's own Chromium profile; Clerk token exchange |
 | `bin/browser-signin` | Opens that profile's window for a provider (`browser-signin <id> <url>`) |
 | `test/model.test.js` | Unit tests, no network |
 | `test/suno_usage_test.py` | Unit tests for the Suno collector and cookie reading, no network |
-| `test/gemini_usage_test.py` | Unit tests for the Gemini collector's omp fallback, no network |
 | `test/integration.test.js` | Runs the real collectors on this machine; same checks as Debug view |
 
 ## Where the numbers come from (checked Nov 2026; providers change these)
 
 - **Claude, Codex**: Omarchy's collectors `omarchy-agent-usage-claude` / `-codex --limits-only`
   (on PATH). Weekly + 5-hour windows. A Codex week starts at the first use after a reset.
-- **Gemini**: `bin/gemini-usage` runs Omarchy's collector `omarchy-agent-usage-agy`, which asks
-  `agy -p /usage` and gives the 5-hour and weekly windows (checked Dec 2026). It marks rows for
-  other models (Claude/GPT) `scope: "models"`. The per-model part (`quotaPools`, from Google's
-  `v1internal:retrieveUserQuota` with a token from agy or omp) used helpers Omarchy's collector
-  dropped in Dec 2026 (`logins`, `post`), so there it yields nothing, and Debug says so.
-  omp is called only if `~/.omp/agent/agent.db` holds an `antigravity-cli` sign-in: on Omarchy
-  `omp` is a lazy shim that would download ~300 MB.
+- **Gemini**: Omarchy's collector `omarchy-agent-usage-agy --limits-only`, which asks
+  `agy -p /usage` (agy renews its own sign-in). 5-hour and weekly windows; Claude/GPT rows appear
+  once used. No per-model quota.
 - **Suno**: `GET https://suno.com/a/api/billing/info/` with `Authorization: Bearer <JWT>` (the old
   `studio-api.suno.ai` host answers 503). The JWT lasts 60 minutes; Suno's sign-in is Clerk at
   `auth.suno.com`: `GET /v1/client` (cookie `__client`, header `Origin: https://suno.com`) gives
@@ -49,7 +43,6 @@ work on any Omarchy machine. No personal paths or accounts in committed files; k
 # edit in your dev clone, then:
 node test/model.test.js
 python3 -I test/suno_usage_test.py
-python3 -I test/gemini_usage_test.py
 omarchy plugin validate "$PWD"
 git commit && git push                         # the installed copy pulls from origin
 omarchy plugin update codeofficer.subscription-usage --yes
@@ -59,7 +52,7 @@ node test/integration.test.js --live           # collectors + the running widget
 
 - Never edit the installed copy in `~/.config/omarchy/plugins/codeofficer.subscription-usage/`;
   `omarchy plugin update` fast-forwards it and can reset local changes.
-- Drive the running widget: `omarchy-shell codeofficer.subscription-usage open|close|refresh|status|view <1-2>|debug|daily <id>|signin <id>|setup <id>`.
+- Drive the running widget: `omarchy-shell codeofficer.subscription-usage open|close|refresh|status|view <1-2>|debug|daily <id>|signin <id>`.
 - See it: `grim` a screenshot after `open`.
 
 ## Adding a provider
@@ -78,7 +71,7 @@ node test/integration.test.js --live           # collectors + the running widget
 
 `Model.recordChecks` is shared by the Debug view and the integration test. States:
 `pass`; `fail` (the widget may show something wrong); `changed` (the provider sent new or dropped
-fields or models compared with `BASELINE` in `Model.js`). A `changed` is the signal to look: review
+fields compared with `BASELINE` in `Model.js`). A `changed` is the signal to look: review
 what's new, adapt the code if needed, then `node test/integration.test.js --update-baseline` and
 commit the `Model.js` diff. The integration test exits 1 on `fail` or `changed`.
 
@@ -89,10 +82,9 @@ experiment, only when the person explicitly asks.
 
 - Lists that pass through a Repeater's `modelData` become QML list types that fail `Array.isArray`,
   and objects lose identity. Repeat over indexes and look records up (`providerAt`), use
-  `Model.toArray`, compare by flags (`primary`, `scoped`), not `===`.
+  `Model.toArray`, compare by flags or labels (`primary`, `rawLabel`), not `===`.
 - `normalizeLimit` keeps `label` (short title) and `rawLabel` (full label with the window name).
-- Text from collectors or Google: `textFormat: Text.PlainText`; validate and bound in `Model.js`
-  and `bin/gemini-usage` (ids match `MODEL_ID`, list sizes capped).
+- Text from collectors: `textFormat: Text.PlainText`; validate and bound it in `Model.js`.
 - Keys: Tab is Omarchy's (moves between bar panels). Arrows and h/j/k/l arrive as
   `moveRequested`; letters as `textKey`.
 - Animations: `Style.duration(ms)`; follow Omarchy's motion rules.

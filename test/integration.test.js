@@ -3,7 +3,7 @@
 //
 //   node test/integration.test.js                    check
 //   node test/integration.test.js --live             also compare with the running widget
-//   node test/integration.test.js --update-baseline  accept today's fields and models
+//   node test/integration.test.js --update-baseline  accept today's fields
 //
 // Exit 0: every check passes. Exit 1: something failed or changed. A change
 // (a new field from Google, a new model such as Neon) is not a bug, but it is
@@ -62,7 +62,7 @@ function writeBaseline(results) {
   // Providers skipped on this machine keep their existing baseline.
   Object.assign(baseline, M.BASELINE || {});
   // Only from a healthy, live answer: a lapsed sign-in would otherwise
-  // record its missing pools and fields as the new normal.
+  // record its missing fields as the new normal.
   providers.forEach((p, i) => {
     const parsed = results[i].code === 0 ? M.parseProvider(results[i].stdout, p.id, Date.now(), null) : { ok: false };
     const healthy = parsed.ok && parsed.provider.live && !parsed.provider.checks.some((c) => c.state === "fail");

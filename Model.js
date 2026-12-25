@@ -17,13 +17,10 @@ var PACE_TOLERANCE = 0.05
 //   accent   the icon's colour, for the bar's percent; none for icons that
 //            are tinted to the theme (they follow the bar's text colour)
 //   fill     the panel's progress-bar colour, the brand's own; the theme's when none
-//   setup    { label, command }: a one-time terminal step the panel offers
-//            while the provider has no live answer and says setupNeeded
 var PROVIDERS = [
   { id: "claude", name: "Claude", setting: "showClaude", defaultOn: true, command: ["omarchy-agent-usage-claude", "--limits-only"], icon: "claude.svg", tint: false, accent: "#D97757", fill: "#D97757" },
   { id: "codex", name: "Codex", setting: "showCodex", defaultOn: true, command: ["omarchy-agent-usage-codex", "--limits-only"], icon: "codex.svg", tint: true, fill: "#10A37F" },
-  { id: "gemini", name: "Gemini", setting: "showGemini", defaultOn: true, bin: "gemini-usage", icon: "gemini.svg", tint: false, accent: "#9177C7", fill: "#4285F4",
-    setup: { label: "Set up Gemini auto-refresh", command: "omp login antigravity-cli" } },
+  { id: "gemini", name: "Gemini", setting: "showGemini", defaultOn: true, command: ["omarchy-agent-usage-agy", "--limits-only"], icon: "gemini.svg", tint: false, accent: "#9177C7", fill: "#4285F4" },
   { id: "suno", name: "Suno", setting: "showSuno", defaultOn: false, bin: "suno-usage", icon: "suno.svg", tint: true, signIn: { url: "https://suno.com" } }
 ]
 
@@ -39,12 +36,12 @@ function commandOf(config, binDir) {
 
 // What the panel shows before a provider's first answer.
 function placeholder(config) {
-  return { id: config.id, name: config.name, weekly: null, pace: null, headline: null, limits: [], pools: [], recentDays: [], live: true, status: "Loading…" }
+  return { id: config.id, name: config.name, weekly: null, pace: null, headline: null, limits: [], recentDays: [], live: true, status: "Loading…" }
 }
 
 // What each provider's record looked like when the widget was last checked
 // against it. The debug view and the integration test compare live records
-// with this to spot new or dropped fields and models. Rewrite it with
+// with this to spot new or dropped fields. Rewrite it with
 // `node test/integration.test.js --update-baseline` after reviewing a change.
 // BASELINE-START
 var BASELINE = {
@@ -105,6 +102,7 @@ var BASELINE = {
   },
   "gemini": {
     "fields": [
+      "accountName",
       "activeDates",
       "activeDays",
       "authHelpText",
@@ -116,69 +114,20 @@ var BASELINE = {
       "limitsStale",
       "modelUsage",
       "name",
-      "quotaPools",
       "ready",
       "recentDays",
       "retryAdvised",
       "schemaVersion",
-      "setupNeeded",
-      "sourceFields",
       "tierLabel",
       "todayPrompts",
       "todaySessions",
       "todayTokensByModel",
       "todayTotalTokens",
-      "tokenSource",
       "totalPrompts",
       "totalSessions",
       "updatedAt",
       "usageStatusText"
-    ],
-    "models": [
-      "claude-opus-5-5-high",
-      "claude-opus-5-5-low",
-      "claude-opus-5-5-medium",
-      "claude-sonnet-5-5-high",
-      "claude-sonnet-5-5-low",
-      "claude-sonnet-5-5-medium",
-      "gemini-2.5-flash",
-      "gemini-2.5-flash-lite",
-      "gemini-2.5-flash-thinking",
-      "gemini-3-flash",
-      "gemini-3.1-flash-image",
-      "gemini-3.1-flash-lite",
-      "gemini-3.5-flash-lite",
-      "gemini-3.8-flash-tiered",
-      "gemini-4-hydrogen-sonar",
-      "tab_flash_lite_preview",
-      "tab_jump_flash_lite_preview"
-    ],
-    "sourceFields": {
-      "quota": [
-        "buckets"
-      ],
-      "quotaBucket": [
-        "modelId",
-        "remainingFraction",
-        "resetTime",
-        "tokenType"
-      ],
-      "summary": [
-        "description",
-        "groups"
-      ],
-      "summaryGroup": [
-        "buckets",
-        "description",
-        "displayName"
-      ],
-      "summaryBucket": [
-        "bucketId",
-        "displayName",
-        "remainingFraction",
-        "window"
-      ]
-    }
+    ]
   },
   "suno": {
     "fields": [
@@ -326,34 +275,8 @@ function normalizeLimit(limit, nowMs) {
     // The collector's full label ("Gemini (5-hour)") keeps the window name
     // that the short title drops.
     rawLabel: String(limit.label || ""),
-    primary: limit.primary === true,
-    // "models": an allowance for some models only, never the plan's own window.
-    scoped: limit.scope === "models"
+    primary: limit.primary === true
   }
-}
-
-var MODEL_ID = /^[A-Za-z0-9._-]{1,80}$/
-
-// Groups of models that share one quota (Google reports these per model).
-// Bounded and validated: the values come from a network service.
-function parsePools(raw, nowMs) {
-  var list = Array.isArray(raw) ? raw.slice(0, 16) : []
-  var pools = []
-  for (var i = 0; i < list.length; i++) {
-    var pool = list[i] || {}
-    var models = Array.isArray(pool.models) ? pool.models.slice(0, 32) : []
-    var names = []
-    for (var j = 0; j < models.length; j++) {
-      var id = String(models[j] || "")
-      if (MODEL_ID.test(id)) names.push(id)
-    }
-    if (names.length === 0) continue
-    var limit = normalizeLimit({ title: String(pool.name || "Models").substring(0, 40), percent: pool.used, resetsAt: pool.resetsAt }, nowMs)
-    limit.family = String(pool.family || "").substring(0, 16)
-    limit.models = names
-    pools.push(limit)
-  }
-  return pools
 }
 
 // ---- Checks for the debug view and the integration test -----------------
@@ -391,7 +314,7 @@ function skipped(name, why) {
 }
 
 // Whether the record is a fresh answer from the provider, signed in: only
-// then do checks on what the provider sent (pools, fields, models) mean
+// then do checks on what the provider sent (fields) mean
 // anything. Otherwise one lapsed sign-in would fail half the list.
 function isLive(raw) {
   return raw.limitsStale !== true && raw.signInRequired !== true && !aboutSignIn(raw)
@@ -409,12 +332,8 @@ function recordChecks(raw, provider, providerId, baseline) {
   var waiting = "needs a live answer from the provider; see Signed in / Data is fresh"
   checks.push(check("Has a limit for the bar", !!provider.headline, "no usable limit in the record"))
   if (!live) {
-    var names = providerId === "gemini" ? ["Google reports a Gemini pool"]
-      : providerId === "suno" ? ["Billing period reported"] : ["Weekly window reported"]
+    var names = providerId === "suno" ? ["Billing period reported"] : ["Weekly window reported"]
     names.forEach(function(n) { checks.push(skipped(n, waiting)) })
-  } else if (providerId === "gemini") {
-    var hasGemini = provider.pools.some(function(p) { return p.family === "gemini" })
-    checks.push(check("Google reports a Gemini pool", hasGemini, "no Gemini models in Google's per-model quota"))
   } else if (providerId === "suno") {
     checks.push(check("Billing period reported", !!provider.pace, "no period end, so no pace"))
     // Suno sends the balance and its parts separately; if they stop adding
@@ -437,20 +356,13 @@ function recordChecks(raw, provider, providerId, baseline) {
   // Collectors put every notice in authHelpText; only some are about the sign-in.
   var notice = String(raw.authHelpText || "").substring(0, 160)
   var signInNotice = aboutSignIn(raw)
-  var source = /^[a-z]{1,12}$/.test(String(raw.tokenSource || "")) ? " (" + raw.tokenSource + ")" : ""
-  checks.push(check("Signed in" + source, !signInNotice && raw.signInRequired !== true, notice || "not signed in"))
+  checks.push(check("Signed in", !signInNotice && raw.signInRequired !== true, notice || "not signed in"))
   checks.push(check("Provider answered normally", !notice || signInNotice, notice))
 
   // Baseline comparisons: only against a live answer.
   var compare = []
   var fields = changeCheck("Record fields unchanged", Object.keys(raw).slice(0, 64).sort(), base.fields)
   if (fields) compare.push(fields)
-  if (providerId === "gemini") {
-    var models = []
-    provider.pools.forEach(function(p) { models = models.concat(p.models) })
-    var modelCheck = changeCheck("Model list unchanged", models.sort(), base.models)
-    if (modelCheck) compare.push(modelCheck)
-  }
   var sourceCheck = sourceFieldsCheck(raw, providerId, base)
   if (sourceCheck) compare.push(sourceCheck)
   compare.forEach(function(c) { checks.push(live ? c : skipped(c.name, waiting)) })
@@ -468,7 +380,7 @@ function sourceFieldsCheck(raw, providerId, base) {
     var diff = setDiff(Array.isArray(now[part]) ? now[part] : [], before[part])
     if (diff.added.length || diff.removed.length) changes.push(part + " " + diffText(diff))
   })
-  var owner = providerId === "gemini" ? "Google" : (providerConfig(providerId) || { name: providerId }).name
+  var owner = (providerConfig(providerId) || { name: providerId }).name
   return check(owner + "'s fields unchanged", changes.length === 0, changes.join("; "), true)
 }
 
@@ -511,12 +423,7 @@ function parseProvider(stdout, providerId, nowMs, baseline) {
       pace: weekly || (headline && headline.windowMs > SESSION_MS ? headline : null),
       // The collector found no usable sign-in; the panel offers Sign in.
       signInNeeded: raw.signInRequired === true,
-      // A one-time setup step would keep this provider live (Gemini: omp).
-      setupNeeded: raw.setupNeeded === true,
-      // Which sign-in answered, when the collector can use more than one.
-      tokenSource: /^[a-z]{1,12}$/.test(String(raw.tokenSource || "")) ? String(raw.tokenSource) : "",
       limits: normalized,
-      pools: parsePools(raw.quotaPools, nowMs),
       recentDays: Array.isArray(raw.recentDays) ? raw.recentDays : [],
       // A fresh, signed-in answer (else the numbers shown are old or absent).
       live: isLive(raw),
@@ -538,11 +445,6 @@ function parseProvider(stdout, providerId, nowMs, baseline) {
 function baselineOf(stdout, providerId) {
   var raw = JSON.parse(String(stdout || ""))
   var entry = { fields: Object.keys(raw).slice(0, 64).sort() }
-  if (providerId === "gemini") {
-    var models = []
-    parsePools(raw.quotaPools, Date.now()).forEach(function(p) { models = models.concat(p.models) })
-    entry.models = models.sort()
-  }
   if (raw.sourceFields && typeof raw.sourceFields === "object") entry.sourceFields = raw.sourceFields
   return entry
 }
@@ -635,7 +537,7 @@ function windowName(limit) {
 // with no known window falls back to its headline.
 function planWindows(provider) {
   if (!provider) return []
-  var windows = toArray(provider.limits).filter(function(l) { return !l.scoped && l.windowMs > 0 })
+  var windows = toArray(provider.limits).filter(function(l) { return l.windowMs > 0 })
   windows.sort(function(a, b) { return a.windowMs - b.windowMs })
   return windows.length > 0 ? windows : provider.headline ? [provider.headline] : []
 }
@@ -646,7 +548,7 @@ function otherLimits(provider) {
   if (!provider || planWindows(provider).length === 0) return []
   var headline = provider.headline
   return toArray(provider.limits).filter(function(l) {
-    return l.scoped || (l.windowMs <= 0 && !(headline && l.rawLabel === headline.rawLabel))
+    return l.windowMs <= 0 && !(headline && l.rawLabel === headline.rawLabel)
   })
 }
 
@@ -711,7 +613,6 @@ var exportsObject = {
   findWeekly: findWeekly,
   normalizeLimit: normalizeLimit,
   parseProvider: parseProvider,
-  parsePools: parsePools,
   recordChecks: recordChecks,
   problems: problems,
   baselineOf: baselineOf,

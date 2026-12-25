@@ -19,7 +19,7 @@ Click it for detail in two views, switched with `←` `→` or `1` `2`:
 2. **Debug**: checks on each provider's data, so you can tell when a provider changes what it
    reports (✓ pass, ✗ fail, ◆ changed).
 
-![Subscription Usage: the panel](preview.png)
+![Subscription Usage: every provider on Limits, then Claude and Gemini on Daily](preview.png)
 
 > Started as a fork of [robzolkos/omarchy-agent-usage](https://github.com/robzolkos/omarchy-agent-usage),
 > which covers Claude and Codex.
@@ -46,10 +46,7 @@ credits used. The panel also lists visual credits and downloads.
 - For each provider you show, its CLI signed in to your account:
   - Claude: `claude` (Claude Code)
   - Codex: `codex`
-  - Gemini: `agy` (Antigravity CLI). agy's access token lasts an hour and only a running agy
-    renews it, so Gemini says *Limits paused* an hour after agy closes. To keep it current
-    anyway, sign omp in to Antigravity once (the panel offers **Set up Gemini auto-refresh**):
-    `omp login antigravity-cli`. The widget then asks omp, which renews its own sign-in.
+  - Gemini: `agy` (Antigravity CLI), which renews its own sign-in
 - For Suno: Chromium (or Chrome/Brave) and `openssl`. Suno has no CLI, so the panel's
   **Sign in to Suno** opens a browser window of the widget's own (a separate profile in
   `~/.local/state/subscription-usage/profiles/suno`, never your main browser). Sign in there as

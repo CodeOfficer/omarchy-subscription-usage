@@ -44,24 +44,6 @@ test("pace tolerance follows the user's setting", () => {
   assert.strictEqual(M.behindPace(weekly, now, 0), true);
 });
 
-test("Gemini: the primary 5-hour pool is the headline, with its window name", () => {
-  const gem = M.parseProvider(JSON.stringify({
-    limits: [
-      { label: "Gemini (5-hour)", title: "Gemini", percent: 0.0248, resetsAt: "2026-11-26T16:49:55Z", primary: true },
-      { label: "Claude/GPT weekly", title: "Claude/GPT weekly", percent: 0, resetsAt: "", scope: "models" }],
-    quotaPools: [
-      { family: "gemini", name: "Gemini", used: 0.0248, resetsAt: "2026-11-26T16:49:55Z", models: ["gemini-3-flash", "<img src=x>", "gemini-4-hydrogen-sonar"] },
-      { family: "claude", name: "Claude (in Antigravity)", used: 0, resetsAt: "2026-11-26T17:00:00Z", models: ["claude-opus-5-5-high", "claude-opus-5-5-low"] }],
-    todayTokensByModel: { "gemini-4-neon-high": 286318, "bad model!": 5, zero: 0 } }), "gemini", now, null);
-  const p = gem.provider;
-  assert.strictEqual(p.weekly, null);
-  assert.strictEqual(p.headline.rawLabel, "Gemini (5-hour)");
-  assert.strictEqual(M.headlineText(p.headline, now), "2% used · 5-hour window · resets in 4h 49m");
-  assert.strictEqual(p.limits[1].scoped, true);
-  assert.deepStrictEqual(p.pools[0].models, ["gemini-3-flash", "gemini-4-hydrogen-sonar"]); // markup dropped
-  assert.deepStrictEqual(failing(p), []);
-});
-
 test("Overview: every plan lists its own windows, shortest first", () => {
   const parse = (id, limits) => M.parseProvider(JSON.stringify({ limits }), id, now, null).provider;
   const titles = (p) => M.planWindows(p).map(M.windowTitle);
@@ -72,7 +54,7 @@ test("Overview: every plan lists its own windows, shortest first", () => {
   assert.ok(Math.abs(M.timeGone(M.planWindows(claude)[0], now) - 3 / 5) < 1e-9);
   assert.strictEqual(claude.headline, claude.weekly); // the bar keeps the week
   assert.deepStrictEqual(titles(parse("codex", [Object.assign({}, session, { label: "5h window" }), week])), ["5-hour", "Weekly"]);
-  const gemini = parse("gemini", [session, week, { label: "Claude/GPT Weekly", percent: 0.1, resetsAt: week.resetsAt, scope: "models" }]);
+  const gemini = parse("gemini", [session, week, { label: "Claude/GPT Weekly", percent: 0.1, resetsAt: week.resetsAt }]);
   assert.deepStrictEqual(titles(gemini), ["5-hour", "Weekly"]);
   assert.deepStrictEqual(M.otherLimits(gemini).map((l) => l.label), ["Claude/GPT Weekly"]);
   // A plan with only a 5-hour window shows it, but is not paced by it.
@@ -92,30 +74,23 @@ test("checks: failures for a lapsed sign-in", () => {
   const l = M.parseProvider(JSON.stringify({ usageStatusText: "Limits paused", authHelpText: "The Antigravity access token `agy` keeps has lapsed. Start `agy` to refresh it.", limits: [] }), "gemini", now, null);
   assert.strictEqual(l.provider.status, "Limits paused · The Antigravity access token `agy` keeps has lapsed. Start `agy` to refresh it.");
   assert.deepStrictEqual(failing(l.provider), ["Has a limit for the bar", "Signed in"]);
-  assert.deepStrictEqual(skippedNames(l.provider), ["Google reports a Gemini pool"]);
+  assert.deepStrictEqual(skippedNames(l.provider), ["Weekly window reported"]);
   assert.strictEqual(l.provider.live, false);
   assert.ok(l.provider.warnings.includes("Signed in: The Antigravity access token `agy` keeps has lapsed. Start `agy` to refresh it."));
 });
 
-test("checks: new fields and new models show as changed, not failed", () => {
-  const baseline = { fields: ["limits", "quotaPools"], models: ["gemini-3-flash"], sourceFields: { quotaBucket: ["modelId", "remainingFraction"] } };
-  const record = {
-    limits: [{ label: "Gemini (5-hour)", percent: 0.1, resetsAt: "2026-11-26T16:00:00Z", primary: true }],
-    quotaPools: [{ family: "gemini", name: "Gemini", used: 0.1, resetsAt: "2026-11-26T16:00:00Z", models: ["gemini-3-flash", "gemini-4-neon"] }],
-    sourceFields: { quotaBucket: ["modelId", "remainingFraction", "tokenType"] },
-    newThing: 1 };
-  const p = M.parseProvider(JSON.stringify(record), "gemini", now, baseline).provider;
-  const byName = Object.fromEntries(p.checks.map((c) => [c.name, c]));
-  assert.strictEqual(byName["Record fields unchanged"].state, "changed");
-  assert.strictEqual(byName["Record fields unchanged"].detail, "new: newThing, sourceFields");
-  assert.strictEqual(byName["Model list unchanged"].detail, "new: gemini-4-neon");
-  assert.strictEqual(byName["Google's fields unchanged"].detail, "quotaBucket new: tokenType");
-  assert.ok(p.checks.every((c) => c.state !== "fail"));
+test("checks: new and dropped fields show as changed, not failed", () => {
+  const record = { limits: [{ label: "Weekly (7-day)", percent: 0.1, resetsAt: "2026-11-29T12:00:00Z" }], newThing: 1 };
+  const p = M.parseProvider(JSON.stringify(record), "gemini", now, { fields: ["limits", "oldThing"] }).provider;
+  const c = p.checks.find((x) => x.name === "Record fields unchanged");
+  assert.strictEqual(c.state, "changed");
+  assert.strictEqual(c.detail, "new: newThing · gone: oldThing");
+  assert.ok(p.checks.every((x) => x.state !== "fail"));
 });
 
 test("baselineOf captures what the checks compare against", () => {
-  const out = JSON.stringify({ limits: [], quotaPools: [{ family: "gemini", models: ["gemini-3-flash"] }], sourceFields: { quota: ["buckets"] } });
-  assert.deepStrictEqual(M.baselineOf(out, "gemini"), { fields: ["limits", "quotaPools", "sourceFields"], models: ["gemini-3-flash"], sourceFields: { quota: ["buckets"] } });
+  const out = JSON.stringify({ limits: [], sourceFields: { billing: ["period"] } });
+  assert.deepStrictEqual(M.baselineOf(out, "suno"), { fields: ["limits", "sourceFields"], sourceFields: { billing: ["period"] } });
 });
 
 test("a rate-limit notice is not a sign-in failure", () => {
@@ -183,7 +158,7 @@ test("Suno: source fields compare against the baseline", () => {
 
 test("provider table: commands, placeholders, defaults", () => {
   assert.deepStrictEqual(M.PROVIDERS.map((p) => p.id), ["claude", "codex", "gemini", "suno"]);
-  assert.deepStrictEqual(M.commandOf(M.providerConfig("gemini"), "/x/bin"), ["/x/bin/gemini-usage"]);
+  assert.deepStrictEqual(M.commandOf(M.providerConfig("gemini"), "/x/bin"), ["omarchy-agent-usage-agy", "--limits-only"]);
   assert.deepStrictEqual(M.commandOf(M.providerConfig("claude"), "/x/bin"), ["omarchy-agent-usage-claude", "--limits-only"]);
   assert.strictEqual(M.providerConfig("suno").defaultOn, false);
   assert.strictEqual(M.placeholder(M.providerConfig("codex")).status, "Loading…");
@@ -199,29 +174,14 @@ test("provider table: commands, placeholders, defaults", () => {
 });
 
 test("a lapsed sign-in skips the baseline comparisons instead of failing them", () => {
-  // Gemini's collector after the agy token lapsed: old limits, no pools or Google fields.
-  const baseline = { fields: ["authHelpText", "sourceFields", "limits", "limitsStale", "quotaPools"], models: ["gemini-3-flash"], sourceFields: { quota: ["buckets"] } };
+  // Gemini's collector after the agy token lapsed: old limits, fewer fields.
+  const baseline = { fields: ["authHelpText", "sourceFields", "limits", "limitsStale"], sourceFields: { quota: ["buckets"] } };
   const stale = { limits: [{ label: "Session", percent: 0, resetsAt: "" }], limitsStale: true,
     authHelpText: "The Antigravity access token `agy` keeps has lapsed. Start `agy` to refresh it." };
   const p = M.parseProvider(JSON.stringify(stale), "gemini", now, baseline).provider;
   assert.deepStrictEqual(failing(p), ["Data is fresh", "Signed in"]);
-  assert.deepStrictEqual(skippedNames(p), ["Google reports a Gemini pool", "Record fields unchanged", "Model list unchanged", "Google's fields unchanged"]);
-  assert.ok(p.warnings.every((w) => !/unchanged|pool/.test(w)));
-});
-
-test("Gemini: which sign-in answered, and the omp setup hint", () => {
-  const live = { limits: [{ label: "Gemini (5-hour)", percent: 0.03, resetsAt: "2026-11-26T16:00:00Z", primary: true }],
-    quotaPools: [{ family: "gemini", name: "Gemini", used: 0.03, resetsAt: "2026-11-26T16:00:00Z", models: ["gemini-3-flash"] }],
-    tokenSource: "omp", setupNeeded: false };
-  const p = M.parseProvider(JSON.stringify(live), "gemini", now, null).provider;
-  assert.strictEqual(p.tokenSource, "omp");
-  assert.ok(p.checks.some((c) => c.name === "Signed in (omp)" && c.state === "pass"));
-  const lapsed = M.parseProvider(JSON.stringify({ limits: [], limitsStale: true, setupNeeded: true, tokenSource: "<x>",
-    authHelpText: "The Antigravity access token `agy` keeps has lapsed." }), "gemini", now, null).provider;
-  assert.strictEqual(lapsed.setupNeeded, true);
-  assert.strictEqual(lapsed.tokenSource, "");
-  assert.strictEqual(lapsed.live, false);
-  assert.strictEqual(M.providerConfig("gemini").setup.command, "omp login antigravity-cli");
+  assert.deepStrictEqual(skippedNames(p), ["Weekly window reported", "Record fields unchanged", "Gemini's fields unchanged"]);
+  assert.ok(p.warnings.every((w) => !/unchanged/.test(w)));
 });
 
 test("bar tooltip names the providers the icons stand for", () => {
